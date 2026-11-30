@@ -683,8 +683,23 @@ function M(c){ var cur = SHARED ? (SHARED.u || '$') : (L().cfg.cur || '$'); retu
 
 /* ---------- tracking (GoatCounter). ?via= is kept for the tab and, first-touch, for later visits, so a lock-in next week still counts for the letter that brought them. ---------- */
 var GC_CODE = 'tagnight';
+/* Bulk letters (11-30): ?via=dgb0001 for the recipient, ?via=dgb0001-s to pass on. via-<code> keeps the full code (once per tab); funnel copies
+   use the group: dgb = recipient, dgbs = someone they passed it to. A browser that was on dgb0001 and then opens dgb0001-s is the recipient: no
+   via-dgb0001-s; the other way round sends unshare-dgb0001 (same scheme as lesson-slots). Older codes (m017 ...) are untouched. */
+var BULK_RE = /^dgb\d{4}(-s)?$/, VIA_EV = '', UNSHARE = '';
+function tnList(k){ try{ var a = JSON.parse(localStorage.getItem(k) || '[]'); return Array.isArray(a) ? a : []; }catch(e){ return []; } }
+function tnAdd(k, v){ var a = tnList(k); if(a.indexOf(v) < 0){ a.push(v); try{ localStorage.setItem(k, JSON.stringify(a.slice(-20))); }catch(e){} } }
+function bulkVia(code){   // sets VIA_EV / UNSHARE, returns the funnel group
+  var own = code.replace(/-s$/, ''), pass = own !== code, seen = tnList('tn.vias'), shared = tnList('tn.shared'), mine = pass && seen.indexOf(own) >= 0;
+  VIA_EV = mine ? '' : code;
+  if(!pass && seen.indexOf(own) < 0){ if(shared.indexOf(own) >= 0) UNSHARE = own; tnAdd('tn.vias', own); }
+  if(pass && !mine) tnAdd('tn.shared', own);
+  try{ if(VIA_EV && sessionStorage.getItem('tn.viasent') === code) VIA_EV = ''; else if(VIA_EV) sessionStorage.setItem('tn.viasent', code); }catch(e){}
+  return pass && !mine ? 'dgbs' : 'dgb';
+}
 var SRC = (function(){ try{
   var q = new URLSearchParams(location.search), v = (q.get('via') || '').replace(/[^a-z0-9-]/g, '').slice(0, 20) || (q.get('a') ? 'aff' : '');
+  if(BULK_RE.test(v)) v = bulkVia(v);
   if(v){ sessionStorage.setItem('tn.src', v); if(!localStorage.getItem('tn.src1') && v !== 'sheet' && v !== 'selftest') localStorage.setItem('tn.src1', v); if(v === 'selftest') localStorage.setItem('tn.src1', 'selftest'); return v; }
   return sessionStorage.getItem('tn.src') || localStorage.getItem('tn.src1') || '';
 }catch(e){ return ''; } })();
@@ -1394,6 +1409,7 @@ drop.addEventListener('drop', function(e){ if(e.dataTransfer.files[0]) readFile(
 if(GC_CODE){ var gs = document.createElement('script'); gs.async = true; gs.src = '//gc.zgo.at/count.js'; gs.setAttribute('data-goatcounter', 'https://' + GC_CODE + '.goatcounter.com/count'); document.head.appendChild(gs); }
 (function(){
   var q = new URLSearchParams(location.search), via = (q.get('via') || '').replace(/[^a-z0-9-]/g, '').slice(0, 20), af = (q.get('a') || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40);
+  if(BULK_RE.test(via)){ if(UNSHARE) track('unshare-' + UNSHARE); via = VIA_EV; }
   if(via) track('via-' + via); if(af) track('aff-' + af);
   if(via === 'selftest') Object.keys(FUNNEL).forEach(function(n){ track(n); });   /* GoatCounter ignores server IPs: open ?via=selftest once on a real laptop and every funnel event should +1 */
   affCode();
