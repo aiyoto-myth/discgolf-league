@@ -673,7 +673,7 @@ var PRICE = '$9';
    page, so they can't be cracked offline. build.py writes them to gift_hashes.json for the server (apps/_whop-api/sync_gifts.py).
    giftAsk(h) asks the server once; GIFT keeps the old call sites working. */
 var GIFT_OK = {};
-function giftAsk(h){ return fetch('https://app-bizz-api.whop.site/api/verify', {method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({app:APP_KEY, gift:h})}).then(function(r){ return r.json(); }).then(function(j){ GIFT_OK[h] = !!(j && j.ok && j.valid); return GIFT_OK[h]; }, function(){ return false; }); }
+function giftAsk(h){ return fetch('https://app-bizz-api.whop.site/api/verify', {method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({app:APP_KEY, gift:h})}).then(function(r){ if(!r.ok) throw new Error('http ' + r.status); return r.json(); }).then(function(j){ if(!j || !j.ok) throw new Error('bad reply'); GIFT_OK[h] = !!j.valid; return GIFT_OK[h]; }); }   // rejects when the check itself failed: that is not "wrong code"
 var GIFT = { indexOf: function(h){ return GIFT_OK[h] ? 0 : -1; }, some: function(){ return true; }, length: 1 };
 var GIFT_LEGACY = [];   // build.py leaves this empty
 var FREE_NIGHTS = 3;
@@ -746,7 +746,8 @@ function fixState(o){
 var S = fixState(lsGet(KEY, null));
 var MINE = null;   /* while the example is open, the user's own data waits here */
 function L(){ return S.leagues[S.cur]; }
-function save(){ if(SHARED || S.tonight.ex) return; lsSet(KEY, S); }
+var SYNC = null;
+function save(){ if(SHARED || S.tonight.ex || (SYNC && !SYNC.ok())) return; lsSet(KEY, S); if(SYNC) SYNC.saved(); }
 
 /* ---------- Pro ---------- */
 var PRO = lsGet(PROKEY, null); if(!PRO || typeof PRO !== 'object') PRO = {};
@@ -1222,6 +1223,7 @@ function lockIn(){
   renderAll();
   $('p1').scrollIntoView({behavior: 'smooth', block: 'start'});
 }
+function hasWork(st){ return !!st && (st.tonight.players.length > 0 || st.leagues.some(function(l){ return (l.name || '').trim() || Object.keys(l.roster).length || l.history.length || l.pots.ace || l.pots.ctp || JSON.stringify(l.cfg) !== JSON.stringify(defCfg()); })); }
 function nextNight(){ var tab = S.tonight.tab; S.tonight = blankNight(); S.tonight.tab = tab; renderAll(); }
 
 /* ---------- example ---------- */
@@ -1302,13 +1304,15 @@ document.addEventListener('click', function(e){
     case 'proGo':
       var v = ($('proIn').value || '').trim(), msg = $('proMsg'); if(!v) return;
       if(v.indexOf('@') < 0){
-        sha256hex(v.toUpperCase()).then(function(hx){ return giftAsk(hx).then(function(){ return hx; }); }).then(function(hx){ if(GIFT.indexOf(hx) >= 0){ PRO = {gift: hx.slice(0, 12)}; lsSet(PROKEY, PRO); track('pro-gift'); renderAll(); say('Pro unlocked'); } else msg.innerHTML = '<p class="msg err">That code didn’t work. Check the spelling.</p>'; });
+        sha256hex(v.toUpperCase()).then(function(hx){ return giftAsk(hx).then(function(){ return hx; }); }).then(function(hx){ if(GIFT.indexOf(hx) >= 0){ PRO = {gift: hx.slice(0, 12)}; lsSet(PROKEY, PRO); track('pro-gift'); renderAll(); say('Pro unlocked'); } else msg.innerHTML = '<p class="msg err">That code didn’t work. Check the spelling.</p>'; })
+          .catch(function(){ msg.innerHTML = '<p class="msg err">Couldn’t check the code right now. That says nothing about your code: try again in a few minutes.</p>'; });
       } else {
         msg.innerHTML = '<p class="msg">Checking…</p>';
-        fetch(VERIFY, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({app: APP_KEY, email: v})}).then(function(r){ return r.json(); }).then(function(j){
+        fetch(VERIFY, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({app: APP_KEY, email: v})}).then(function(r){ if(!r.ok) throw new Error('http ' + r.status); return r.json(); }).then(function(j){
           if(j && j.ok && j.valid){ PRO = {email: v}; lsSet(PROKEY, PRO); track('pro-unlocked'); renderAll(); say('Pro unlocked'); }
-          else msg.innerHTML = '<p class="msg err">No purchase found for that email. Use the email you paid with.</p>';
-        }, function(){ msg.innerHTML = '<p class="msg err">Couldn’t check right now. Try again in a minute.</p>'; });
+          else if(j && j.ok) msg.innerHTML = '<p class="msg err">No purchase found for that email. Use the email you paid with.</p>';
+          else throw new Error('bad reply');
+        }).catch(function(){ msg.innerHTML = '<p class="msg err">Couldn’t check right now. That says nothing about your purchase: try again in a few minutes.</p>'; });
       }
       break;
   }
@@ -1339,7 +1343,8 @@ document.addEventListener('change', function(e){
   if(id === 'date'){ S.tonight.date = t.value || today(); S.tonight.dateSet = true; renderSheet(); save(); return; }
   if(id === 'scoreCol'){ S.tonight.scoreCol = t.value; L().cfg.scoreCol = t.value; reparse(); return; }
   if(id === 'restore' && t.files[0]){
-    t.files[0].text().then(function(txt){ var o = JSON.parse(txt); if(o && o.v === 1 && Array.isArray(o.leagues)){ if(confirm('Replace what’s on this device with the backup?')){ S = fixState(o); renderAll(); say('Backup restored'); } } else say('That isn’t a Tag Night backup'); }).catch(function(){ say('That isn’t a Tag Night backup'); });
+    t.files[0].text().then(function(txt){ var o = JSON.parse(txt); if(o && o.v === 1 && Array.isArray(o.leagues)){ var now = S.tonight.ex ? MINE : S;   /* nothing to lose on a fresh device, or when the backup says the same */
+      if(!hasWork(now) || JSON.stringify(fixState(JSON.parse(txt))) === JSON.stringify(now) || confirm('Replace what’s on this device with the backup?\n\n' + now.leagues.map(function(l){ return (l.name || 'Your league') + ': ' + Object.keys(l.roster).length + ' tags, ' + l.history.length + ' nights, ace pot ' + (l.cfg.cur || '$') + (l.pots.ace || 0); }).join('\n') + '\n\nAll of this is replaced by what is in the file. To keep it, cancel and save a backup file first.')){ S = fixState(o); MINE = null; renderAll(); say('Backup restored'); } } else say('That isn’t a Tag Night backup'); }).catch(function(){ say('That isn’t a Tag Night backup'); });
     t.value = ''; return;
   }
   if(id === 'file' && t.files[0]){ readFile(t.files[0]); t.value = ''; return; }
@@ -1405,6 +1410,66 @@ var drop = $('drop');
 ['dragleave','drop'].forEach(function(ev){ drop.addEventListener(ev, function(e){ e.preventDefault(); drop.classList.remove('over'); }); });
 drop.addEventListener('drop', function(e){ if(e.dataTransfer.files[0]) readFile(e.dataTransfer.files[0]); });
 
+/* ---------- two tabs of this page (11-30) ----------
+   Both tabs save to the same place. What the other tab saved is read in and drawn at once; while someone is in a text box here
+   it waits until they leave the box, then what they typed is put back on top. Until then this tab doesn't save its older copy.
+   o.key = the work; o.also = other keys to redraw for; o.take() = read storage again and redraw; o.keep = boxes that aren't saved work. */
+function tabSync(o){
+  var seen = get(), pending = false, taking = false, el0 = null, v0 = null, inEl = null, inAt = 0, down = false;
+  function get(){ try{ return localStorage.getItem(o.key); }catch(e){ return null; } }
+  function q(p){ try{ return p ? document.querySelector(p) : null; }catch(e){ return null; } }
+  function box(){ var a = document.activeElement; return a && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName) && !/^(checkbox|radio|button|submit|file)$/.test(a.type) ? a : null; }
+  function path(e){
+    if(e.id) return '#' + CSS.escape(e.id);
+    var s = e.tagName.toLowerCase(), n = 0, p = e.parentElement && e.parentElement.closest('[id],[data-i]');
+    Array.prototype.forEach.call(e.attributes, function(a){ if(/^data-|^name$/.test(a.name) || (a.name === 'value' && /^(checkbox|radio)$/.test(e.type))){ s += '[' + a.name + '="' + CSS.escape(a.value) + '"]'; n++; } });
+    return n ? (p ? path(p) + ' ' : '') + s : '';
+  }
+  function hold(b, v){ if(el0 !== b){ el0 = b; v0 = v; } }
+  function changed(){ pending = true; var b = box(); if(b) hold(b, inEl === b && Date.now() - inAt < 1500 ? null : b.value); if(!b || document.hidden) apply(); }
+  function apply(){
+    if(taking || !pending) return;
+    pending = false; taking = true;
+    var a = document.activeElement, ap = a && a !== document.body ? path(a) : '', cur = null, e0 = el0, was = v0;
+    var p0 = e0 ? path(e0) : '', v1 = e0 ? e0.value : '', typed = e0 && v1 !== was && !(o.keep && e0.matches(o.keep));
+    var row = e0 && (!e0.id || /\d$/.test(e0.id) || Object.keys(e0.dataset).length > 0);
+    var kept = o.keep ? Array.prototype.map.call(document.querySelectorAll(o.keep), function(e){ return [path(e), e.type === 'checkbox' ? e.checked : e.value]; }) : [];
+    el0 = v0 = null;
+    try{ cur = [a.selectionStart, a.selectionEnd]; }catch(e){}
+    if(ap) a.blur();
+    o.take(); seen = get();
+    kept.forEach(function(k){ var e = q(k[0]); if(!e) return; if(e.type === 'checkbox') e.checked = k[1]; else e.value = k[1]; });
+    taking = false;
+    var e2 = typed ? q(p0) : null;
+    if(e2 && e2.value !== v1 && (was === null || e2.value === was || !row)){   // a row box the other tab changed or moved keeps the other tab's value
+      e2.value = v1;
+      ['input', 'change'].forEach(function(t){ e2.dispatchEvent(new Event(t, {bubbles: true})); });
+    }
+    var a2 = q(ap);
+    if(a2 && a2 !== document.activeElement){ a2.focus({preventScroll: true}); try{ if(cur && cur[0] != null) a2.setSelectionRange(cur[0], cur[1]); }catch(e){} }
+  }
+  function look(){ if(get() !== seen) changed(); }
+  window.addEventListener('storage', function(e){ if(e.key === o.key ? get() !== seen : e.key === null || (o.also || []).indexOf(e.key) >= 0) changed(); });
+  window.addEventListener('focus', look); window.addEventListener('pageshow', look);   // a tab that was asleep may have missed the event
+  document.addEventListener('visibilitychange', function(){ if(!document.hidden) look(); else apply(); });
+  window.addEventListener('pagehide', apply);
+  document.addEventListener('input', function(e){ inEl = e.target; inAt = Date.now(); }, true);
+  document.addEventListener('pointerdown', function(){ down = true; }, true);
+  ['pointerup', 'pointercancel'].forEach(function(t){ document.addEventListener(t, function(){ down = false; if(document.activeElement !== el0) setTimeout(apply, 0); }, true); });
+  document.addEventListener('focusout', function(){ if(pending) setTimeout(function(){ if(!down) apply(); }, 0); });
+  document.addEventListener('click', function(e){ if(pending && e.target !== el0) apply(); }, true);   // a button works on the newest data
+  document.addEventListener('change', function(){ if(pending) setTimeout(apply, 0); }, true);
+  return {
+    ok: function(){   // may this tab save? not while the other tab's version hasn't been read in
+      if(taking) return false;
+      if(get() === seen) return true;
+      if(!pending){ pending = true; var b = box(); if(b) hold(b, null); else setTimeout(apply, 0); }
+      return false;
+    },
+    saved: function(){ seen = get(); }
+  };
+}
+
 /* ---------- start ---------- */
 if(GC_CODE){ var gs = document.createElement('script'); gs.async = true; gs.src = '//gc.zgo.at/count.js'; gs.setAttribute('data-goatcounter', 'https://' + GC_CODE + '.goatcounter.com/count'); document.head.appendChild(gs); }
 (function(){
@@ -1418,6 +1483,12 @@ if(SHARED) renderShared(SHARED);
 else {
   if(S.tonight.ex) S.tonight = blankNight();
   renderAll();
+  SYNC = tabSync({key: KEY, also: [PROKEY], keep: '#proIn', take: function(){
+    PRO = lsGet(PROKEY, null); if(!PRO || typeof PRO !== 'object') PRO = {};
+    if(S.tonight.ex){ MINE = fixState(lsGet(KEY, null)); renderPro(); return; }   /* the example stays up; clearing it shows the new data */
+    S = fixState(lsGet(KEY, null)); if(S.tonight.ex) S.tonight = blankNight();
+    lastRoster = null; renderAll();
+  }});
   if(BADLINK) $('parseMsg').innerHTML = '<p class="msg err">That results link looks cut off. Ask your league director to send it again.</p>';
   if(/[?&]bought=1/.test(location.search)) setTimeout(function(){ $('pro').scrollIntoView(); }, 300);
   if(location.hash === '#pro') track('pro-view');
