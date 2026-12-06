@@ -721,6 +721,40 @@ function track(name){
   pump();
 }
 function trackOnce(name){ if(!ONCE[name]){ ONCE[name] = 1; track(name); } }
+/* ---------- unified funnel (marketing/FUNNEL_STANDARD.md, 12-06): extra u-* events next to the ones above, each once per tab;
+   every one also goes out as "<event>.mail" (this tab came in on a letter code m### / dgb#### or its -s pass-on) or "<event>.web".
+   Own data = the director's own league (never the example, never a players' #s= link). u-size-<band> counts nights locked in (what the
+   free line counts); the highest band sent is kept in tn.u.size and every band between it and a new one is sent once. A self-test
+   (?via=selftest*) sends only "<event>.selftest*". ---------- */
+var U_ONCE = {}, U_SZ = null, U_TOUCHED = false, U_TAB = '';
+try{ U_TAB = sessionStorage.getItem('tn.src') || ''; }catch(e){}
+var U_MAIL = /^(m\d{3}(-s)?|dgbs?)$/.test(U_TAB), U_SELF = SRC.indexOf('selftest') === 0;
+var U_ALL = ['u-start','u-result','u-export','u-wall','u-return','u-size-1','u-size-2','u-size-3-5','u-size-6-10','u-size-11-20','u-size-21-50','u-size-51+'];
+var U_BANDS = [[1, '1'], [2, '2'], [3, '3-5'], [6, '6-10'], [11, '11-20'], [21, '21-50'], [51, '51+']];
+function uSend(n){ if(U_SELF){ GQ.push(n + '.' + SRC); pump(); return; } track(n); track(n + (U_MAIL ? '.mail' : '.web')); }
+function uOnce(n){ if(SHARED || U_ONCE[n]) return; U_ONCE[n] = 1; uSend(n); }
+function uSize(c){
+  if(U_SELF || SHARED) return;
+  var k = -1; U_BANDS.forEach(function(b, i){ if(c >= b[0]) k = i; });
+  if(U_SZ === null){ U_SZ = -1; try{ var h = parseInt(localStorage.getItem('tn.u.size'), 10); if(h >= 0 && h < U_BANDS.length) U_SZ = h; }catch(e){} }
+  if(k <= U_SZ) return;
+  for(var i = U_SZ + 1; i <= k; i++) uSend('u-size-' + U_BANDS[i][1]);
+  U_SZ = k; try{ localStorage.setItem('tn.u.size', String(k)); }catch(e){}
+}
+function uToday(){ var d = new Date(); return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate(); }
+/* the day own data was first seen here (tn.u.day); opening the page on a later day with own data still saved is u-return */
+function uDay(own, atLoad){
+  if(U_SELF || SHARED) return;
+  try{
+    var t = parseInt(localStorage.getItem('tn.u.day'), 10);
+    if(!own){ if(atLoad) localStorage.removeItem('tn.u.day'); return; }
+    if(!(t > 0)) localStorage.setItem('tn.u.day', String(uToday()));
+    else if(atLoad && t < uToday()) uOnce('u-return');
+  }catch(e){}
+}
+function uNights(st){ var n = 0; if(st) st.leagues.forEach(function(l){ n += l.history.length; }); return n; }
+function uTouch(){ if(SHARED || S.tonight.ex) return; U_TOUCHED = true; uOnce('u-start'); uDay(true, false); }   // typed / pasted / uploaded / restored their own
+function uExport(){ if(!SHARED && !S.tonight.ex) uOnce('u-export'); }   // the example's sheet doesn't count
 
 /* ---------- storage ---------- */
 function lsGet(k, d){ try{ var t = localStorage.getItem(k); return t ? JSON.parse(t) : d; }catch(e){ return d; } }
@@ -859,6 +893,7 @@ function setPlayers(parsed){
   });
   t.order = {}; t.warn = parsed.warn; t.skipped = parsed.skipped; t.scoreCols = parsed.scoreCols || []; t.scoreColUsed = parsed.scoreCol;
   if(t.players.length >= 2 && !t.ex) trackOnce('tool-start');
+  if(t.players.length && !t.ex) uTouch();
   renderAll();
 }
 function reparse(){ var p = parseNow(); if(p) setPlayers(p); else { S.tonight.players = []; renderAll(); } }
@@ -994,7 +1029,7 @@ function renderSheet(){
     $('sheet').innerHTML = h + '<div class="empty"><span class="tag none">#?</span>Tonight’s sheet fills in as soon as you add scores.</div>';
     $('mbarText').textContent = 'Add scores to start'; return;
   }
-  if(!t.ex && r.finished >= 2) trackOnce('close-out');
+  if(!t.ex && r.finished >= 2){ trackOnce('close-out'); if(U_TOUCHED) uOnce('u-result'); }
   r.errs.forEach(function(e){ h += '<section><p class="msg err" style="margin:0">' + esc(e) + '</p></section>'; });
   r.warns.forEach(function(e){ h += '<section><p class="msg warn" style="margin:0">' + esc(e) + '</p></section>'; });
   h += '<section><h3>Tags<span>' + (r.moves.length ? r.moves.length + ' in play' : 'none in play') + '</span></h3>';
@@ -1059,7 +1094,7 @@ function renderHist(){
       (n.link ? ' <button class="btn small" type="button" data-hlink="' + i + '">Copy its link</button>' : '') + '</li>';
   });
   h += '</ul><p><button class="btn small" type="button" id="undo">Undo the last lock-in</button></p>' + tools;
-  if(!isPro() && hs.length > FREE_NIGHTS){ h += '<div class="lock"><b>' + (hs.length - FREE_NIGHTS) + ' older nights are saved but hidden.</b> Pro shows the whole season and the stats. <a href="#pro" data-prolink="1">See Pro</a></div>'; trackOnce('pro-wall'); }
+  if(!isPro() && hs.length > FREE_NIGHTS){ h += '<div class="lock"><b>' + (hs.length - FREE_NIGHTS) + ' older nights are saved but hidden.</b> Pro shows the whole season and the stats. <a href="#pro" data-prolink="1">See Pro</a></div>'; trackOnce('pro-wall'); uOnce('u-wall'); }
   el.innerHTML = h;
 }
 function stats(hs){
@@ -1200,7 +1235,7 @@ function drawImage(r){
 }
 function roundRect(g, x, y, w, h, r){ g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
 function download(blob, name){ var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
-function backupFile(){ download(new Blob([JSON.stringify(S, null, 1)], {type:'application/json'}), 'tag-night-backup-' + today() + '.json'); track('backup'); }
+function backupFile(){ download(new Blob([JSON.stringify(S, null, 1)], {type:'application/json'}), 'tag-night-backup-' + today() + '.json'); track('backup'); uExport(); }
 
 /* ---------- lock in ---------- */
 function lockIn(){
@@ -1219,7 +1254,7 @@ function lockIn(){
   lg.history.push({date: t.date, players: t.players.length, out: r.money ? r.cashOut : null, acePot: r.money ? r.ace.pot : null, aceAfter: r.money ? r.ace.after : null,
     moves: r.moves.map(function(m){ return [r.byId[m.id].name, m.tagIn, m.tagOut]; }), link: link, undo: before});
   t.locked = true; UNLOCKED_NOTE = '';
-  track('lock-in');
+  track('lock-in'); uOnce('u-result'); uDay(true, false); uSize(uNights(S));
   try{ if(navigator.storage && navigator.storage.persist) navigator.storage.persist(); }catch(e){}
   renderAll();
   $('p1').scrollIntoView({behavior: 'smooth', block: 'start'});
@@ -1274,7 +1309,7 @@ document.addEventListener('click', function(e){
   if(t.dataset.tab){ S.tonight.tab = t.dataset.tab; renderForm(); save(); return; }
   if(t.dataset.prolink){ track('pro-view'); return; }
   if(t.dataset.sugg){ var sp = t.dataset.sugg.split('|'), p = player(sp[0]); if(p){ p.tag = Number(sp[1]); p.tagSet = true; p.alias = L().roster[p.tag]; p.plays = p.score != null || L().cfg.dnf === 'last'; renderAll(); } return; }
-  if(t.dataset.hlink){ var hn = L().history[Number(t.dataset.hlink)]; if(hn && hn.link){ copy(hn.link, 'Link copied'); track('share-link'); } return; }
+  if(t.dataset.hlink){ var hn = L().history[Number(t.dataset.hlink)]; if(hn && hn.link){ copy(hn.link, 'Link copied'); track('share-link'); uExport(); } return; }
   if(t.dataset.up){
     var parts = t.dataset.up.split('|'), g = parts[0], id = parts[1];
     var ord = Array.prototype.map.call(t.closest('ol').querySelectorAll('button[data-up]'), function(b){ return b.dataset.up.split('|')[1]; });
@@ -1285,14 +1320,14 @@ document.addEventListener('click', function(e){
   switch(t.id){
     case 'tryEx': loadExample(); $('tool').scrollIntoView({behavior:'smooth'}); break;
     case 'clearEx': clearExample(); break;
-    case 'aText': if(LAST){ copy(sheetText(LAST), 'Copied. Paste it in your group chat.'); track('share-text'); } break;
-    case 'aLink': if(LAST){ copy(playersLink(LAST), 'Link copied. Players see tonight’s sheet and the tag list.'); track('share-link'); } break;
-    case 'aPrint': window.print(); track('print'); break;
+    case 'aText': if(LAST){ copy(sheetText(LAST), 'Copied. Paste it in your group chat.'); track('share-text'); uExport(); } break;
+    case 'aLink': if(LAST){ copy(playersLink(LAST), 'Link copied. Players see tonight’s sheet and the tag list.'); track('share-link'); uExport(); } break;
+    case 'aPrint': window.print(); track('print'); uExport(); break;
     case 'aImg': if(LAST){ var R = LAST; (document.fonts ? document.fonts.ready : Promise.resolve()).then(function(){ drawImage(R).toBlob(function(b){
         var f = new File([b], 'tag-night.png', {type:'image/png'});
         if(navigator.canShare && navigator.canShare({files:[f]}) && /Mobi|Android|iPhone|iPad/.test(navigator.userAgent)) navigator.share({files:[f]}).catch(function(){});
         else { download(b, 'tag-night-' + S.tonight.date + '.png'); say('Picture saved'); }
-      }); }); track('share-image'); } break;
+      }); }); track('share-image'); uExport(); } break;
     case 'aLock': lockIn(); break;
     case 'nextNight': case 'nextNight2': nextNight(); break;
     case 'undo':
@@ -1300,7 +1335,7 @@ document.addEventListener('click', function(e){
       if(last && last.undo && confirm('Undo the lock-in from ' + fmtDate(last.date) + '? Tags and pots go back to how they were.')){ lg.roster = last.undo.roster; lg.pots = last.undo.pots; lg.history.pop(); if(S.tonight.locked){ S.tonight.locked = false; S.tonight.potsBefore = null; } retag(); renderAll(); say('Undone. Tonight’s tags were re-read from the tag list.'); }
       break;
     case 'backup': case 'backupNow': backupFile(); break;
-    case 'copyList': copy(rosterText() || '(empty)', 'Tag list copied'); break;
+    case 'copyList': copy(rosterText() || '(empty)', 'Tag list copied'); uExport(); break;
     case 'buy': track('buy-click'); break;
     case 'proGo':
       var v = ($('proIn').value || '').trim(), msg = $('proMsg'); if(!v) return;
@@ -1336,7 +1371,7 @@ document.addEventListener('change', function(e){
   if(t.dataset.acebuy != null){ S.tonight.aceBuy[t.dataset.acebuy] = t.value; renderSheet(); save(); return; }
   if(id === 'lgSel'){
     if(t.value === 'new'){
-      if(!isPro()){ t.value = String(S.cur); track('pro-wall'); say('More leagues come with Pro'); $('pro').scrollIntoView({behavior:'smooth'}); return; }
+      if(!isPro()){ t.value = String(S.cur); track('pro-wall'); uOnce('u-wall'); say('More leagues come with Pro'); $('pro').scrollIntoView({behavior:'smooth'}); return; }
       S.leagues.push(newLeague('League ' + (S.leagues.length + 1))); S.cur = S.leagues.length - 1;
     } else S.cur = Number(t.value);
     retag(); renderAll(); return;
@@ -1345,12 +1380,12 @@ document.addEventListener('change', function(e){
   if(id === 'scoreCol'){ S.tonight.scoreCol = t.value; L().cfg.scoreCol = t.value; reparse(); return; }
   if(id === 'restore' && t.files[0]){
     t.files[0].text().then(function(txt){ var o = JSON.parse(txt); if(o && o.v === 1 && Array.isArray(o.leagues)){ var now = S.tonight.ex ? MINE : S;   /* nothing to lose on a fresh device, or when the backup says the same */
-      if(!hasWork(now) || JSON.stringify(fixState(JSON.parse(txt))) === JSON.stringify(now) || confirm('Replace what’s on this device with the backup?\n\n' + now.leagues.map(function(l){ return (l.name || 'Your league') + ': ' + Object.keys(l.roster).length + ' tags, ' + l.history.length + ' nights, ace pot ' + (l.cfg.cur || '$') + (l.pots.ace || 0); }).join('\n') + '\n\nAll of this is replaced by what is in the file. To keep it, cancel and save a backup file first.')){ S = fixState(o); MINE = null; renderAll(); say('Backup restored'); } } else say('That isn’t a Tag Night backup'); }).catch(function(){ say('That isn’t a Tag Night backup'); });
+      if(!hasWork(now) || JSON.stringify(fixState(JSON.parse(txt))) === JSON.stringify(now) || confirm('Replace what’s on this device with the backup?\n\n' + now.leagues.map(function(l){ return (l.name || 'Your league') + ': ' + Object.keys(l.roster).length + ' tags, ' + l.history.length + ' nights, ace pot ' + (l.cfg.cur || '$') + (l.pots.ace || 0); }).join('\n') + '\n\nAll of this is replaced by what is in the file. To keep it, cancel and save a backup file first.')){ S = fixState(o); MINE = null; renderAll(); say('Backup restored'); if(hasWork(S)){ uTouch(); uSize(uNights(S)); } } } else say('That isn’t a Tag Night backup'); }).catch(function(){ say('That isn’t a Tag Night backup'); });
     t.value = ''; return;
   }
   if(id === 'file' && t.files[0]){ readFile(t.files[0]); t.value = ''; return; }
   if(id === 'mode'){
-    if(t.value === 'split' && !isPro()){ track('pro-wall'); }
+    if(t.value === 'split' && !isPro()){ track('pro-wall'); uOnce('u-wall'); }
     L().cfg.mode = t.value; renderAll(); return;
   }
   if(id === 'unit' || id === 'perRow'){ cfgSet(id, Number(t.value)); return; }
@@ -1366,6 +1401,7 @@ function applyRoster(text){
   if(text === lastRoster) return;   /* change also fires on blur after typing; don't re-render twice (that swallows the click) */
   lastRoster = text; rosterTouched = true;
   var pr = TN.parseRoster(text); L().roster = pr.roster;
+  if(Object.keys(pr.roster).length) uTouch();
   var m = '';
   if(pr.bad.length) m += '<p class="msg warn">Skipped ' + pr.bad.length + ' line(s) without a tag number: ' + esc(pr.bad.slice(0, 3).join(' / ')) + '</p>';
   if(pr.dup.length) m += '<p class="msg warn">Tag #' + pr.dup.join(', #') + ' is on two lines; the last one was kept.</p>';
@@ -1478,12 +1514,14 @@ if(GC_CODE){ var gs = document.createElement('script'); gs.async = true; gs.src 
   if(BULK_RE.test(via)){ if(UNSHARE) track('unshare-' + UNSHARE); via = VIA_EV; }
   if(via) track('via-' + via); if(af) track('aff-' + af);
   if(via === 'selftest') Object.keys(FUNNEL).forEach(function(n){ track(n); });   /* GoatCounter ignores server IPs: open ?via=selftest once on a real laptop and every funnel event should +1 */
+  if(via.indexOf('selftest') === 0 && (via === 'selftest' || q.get('fire') === 'all')) U_ALL.forEach(function(n){ uSend(n); });   // the unified events: only "<event>.selftest*"
   affCode();
 })();
 if(SHARED) renderShared(SHARED);
 else {
   if(S.tonight.ex) S.tonight = blankNight();
   renderAll();
+  uDay(hasWork(S), true); if(hasWork(S)) uSize(uNights(S));   // u-return, and the band of nights saved before this visit
   SYNC = tabSync({key: KEY, also: [PROKEY], keep: '#proIn', take: function(){
     PRO = lsGet(PROKEY, null); if(!PRO || typeof PRO !== 'object') PRO = {};
     if(S.tonight.ex){ MINE = fixState(lsGet(KEY, null)); renderPro(); return; }   /* the example stays up; clearing it shows the new data */
