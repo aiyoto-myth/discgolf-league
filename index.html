@@ -666,10 +666,10 @@ var TN = (function(){
 'use strict';
 var SITE = 'https://samsbench.com/discgolf-league/';
 var APP_KEY = 'discgolf-league';
-var CHECKOUT = 'https://whop.com/checkout/plan_buTInGJbU5GKX';        /* $9 one-time; with ?a=<affiliate> */
-var CHECKOUT_HOME = 'https://whop.com/checkout/ch_U8cKD46FEy8JVtJ/';  /* same plan, returns to samsbench.com/discgolf-league/?bought=1#pro */
+var CHECKOUT = 'https://whop.com/checkout/plan_o4rvgw6Bx7vTZ';        /* 12-17 (user 12-16): first month free, then $3 a month; with ?a=<affiliate>. Old $9 one-time plan_buTInGJbU5GKX / ch_U8cKD46FEy8JVtJ: its buyers stay Pro */
+var CHECKOUT_HOME = 'https://whop.com/checkout/ch_WVYpKtymjupaZNC/';  /* same plan, returns to samsbench.com/discgolf-league/?bought=1#pro */
 var VERIFY = 'https://app-bizz-api.whop.site/api/verify';
-var PRICE = '$9';
+var PRICE = '$3';
 /* 11-25 (attack fix #6, user approved): gift codes are checked by app-bizz-api; their fingerprints are no longer in this
    page, so they can't be cracked offline. build.py writes them to gift_hashes.json for the server (apps/_whop-api/sync_gifts.py).
    giftAsk(h) asks the server once; GIFT keeps the old call sites working. */
@@ -787,6 +787,17 @@ function save(){ if(SHARED || S.tonight.ex || (SYNC && !SYNC.ok())) return; lsSe
 /* ---------- Pro ---------- */
 var PRO = lsGet(PROKEY, null); if(!PRO || typeof PRO !== 'object') PRO = {};
 function isPro(){ return !!(PRO.email || PRO.gift); }
+/* 12-17 (user 12-16): Pro is monthly now, so an email unlock is asked again once a week; a cancelled or lapsed plan stops being Pro.
+   A failed check (offline, server down) keeps Pro. Gift codes are not re-checked. Old one-time buyers still come back valid. */
+function recheckPro(){
+  if(!PRO.email || Date.now() - (+PRO.checked || 0) < 7 * 864e5) return;
+  try{ fetch(VERIFY, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({app: APP_KEY, email: PRO.email})})
+    .then(function(r){ return r.ok ? r.json() : null; }).then(function(j){
+      if(!j || !j.ok) return;
+      if(j.valid){ PRO.checked = Date.now(); lsSet(PROKEY, PRO); }
+      else { PRO = {}; try{ localStorage.removeItem(PROKEY); }catch(e){} track('pro-lapsed'); renderAll(); }
+    }).catch(function(){}); }catch(e){}
+}
 function affCode(){
   var a = ''; try{ a = new URLSearchParams(location.search).get('a') || ''; }catch(e){}
   a = a.replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 40);
@@ -1116,10 +1127,10 @@ function renderPro(){
   el.innerHTML = '<h2>Tag Night Pro</h2>' +
     '<p>Free covers every league night, backups included. Pro is for the organizer who runs it all season.</p>' +
     '<ul><li>The whole season, not just the last ' + FREE_NIGHTS + ' nights</li><li>Season stats: most nights at #1, biggest climb, ace pot high</li><li>Your own payout split, like 50 / 30 / 20</li><li>More than one league (Tuesday doubles, Thursday tags…)</li></ul>' +
-    '<p><span class="price">' + PRICE + ' USD</span> once. No subscription. Checkout may show it in your own currency.</p>' +
-    '<p><a class="btn primary" id="buy" href="' + esc(buyUrl()) + '">Get Pro for ' + PRICE + '</a></p>' +
-    (bought ? '<p><b>Thanks for buying!</b> Enter the email you paid with to unlock.</p>' : '') +
-    '<label for="proIn" style="margin-top:12px">Already bought? Enter the email you paid with, or a gift code</label><div class="row"><input type="text" id="proIn" autocomplete="email"><button class="btn" type="button" id="proGo">Unlock</button></div><div id="proMsg"></div>';
+    '<p><span class="price">' + PRICE + ' USD</span> a month after a free first month. Cancel any time; cancel before the free month ends and you pay nothing. Checkout may show it in your own currency.</p>' +
+    '<p><a class="btn primary" id="buy" href="' + esc(buyUrl()) + '">Try Pro free for a month</a></p>' +
+    (bought ? '<p><b>Thanks!</b> Enter the email you used at checkout to unlock.</p>' : '') +
+    '<label for="proIn" style="margin-top:12px">Already have Pro? Enter the email you used at checkout, or a gift code</label><div class="row"><input type="text" id="proIn" autocomplete="email"><button class="btn" type="button" id="proGo">Unlock</button></div><div id="proMsg"></div>';
 }
 
 function setVal(id, v){ var e = $(id); if(e && document.activeElement !== e) e.value = v == null ? '' : v; }
@@ -1345,7 +1356,7 @@ document.addEventListener('click', function(e){
       } else {
         msg.innerHTML = '<p class="msg">Checking…</p>';
         fetch(VERIFY, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({app: APP_KEY, email: v})}).then(function(r){ if(!r.ok) throw new Error('http ' + r.status); return r.json(); }).then(function(j){
-          if(j && j.ok && j.valid){ PRO = {email: v}; lsSet(PROKEY, PRO); track('pro-unlocked'); renderAll(); say('Pro unlocked'); }
+          if(j && j.ok && j.valid){ PRO = {email: v, checked: Date.now()}; lsSet(PROKEY, PRO); track('pro-unlocked'); renderAll(); say('Pro unlocked'); }
           else if(j && j.ok) msg.innerHTML = '<p class="msg err">No purchase found for that email. Use the email you paid with.</p>';
           else throw new Error('bad reply');
         }).catch(function(){ msg.innerHTML = '<p class="msg err">Couldn’t check right now. That says nothing about your purchase: try again in a few minutes.</p>'; });
@@ -1528,6 +1539,7 @@ else {
     S = fixState(lsGet(KEY, null)); if(S.tonight.ex) S.tonight = blankNight();
     lastRoster = null; renderAll();
   }});
+  recheckPro();
   if(BADLINK) $('parseMsg').innerHTML = '<p class="msg err">That results link looks cut off. Ask your league director to send it again.</p>';
   if(/[?&]bought=1/.test(location.search)) setTimeout(function(){ $('pro').scrollIntoView(); }, 300);
   if(location.hash === '#pro') track('pro-view');
