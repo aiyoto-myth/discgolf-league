@@ -121,19 +121,20 @@ details.more summary{cursor:pointer;font-weight:700}
 .side{position:sticky;top:12px}
 .sheet{background:#fff;border:2px solid var(--ink);border-radius:16px;overflow:hidden;box-shadow:6px 6px 0 var(--ink)}
 .sheet header{background:var(--ink);color:var(--card);padding:14px 16px}
-.sheet header b{display:block;font:800 26px/1 var(--cond);text-transform:uppercase}
+.sheet header b,.sheet header h1{display:block;font:800 26px/1 var(--cond);text-transform:uppercase;margin:0}
 .sheet header span{font-weight:500}
 .sheet section{padding:12px 16px;border-bottom:2px dashed var(--line)}
 .sheet section:last-child{border-bottom:0}
-.sheet h3{font:800 18px/1.1 var(--cond);text-transform:uppercase;margin:0 0 8px;display:flex;justify-content:space-between;gap:8px}
-.sheet h3 span{font:600 14px/1.3 var(--body);text-transform:none}
+.sheet h2,.sheet h3{font:800 18px/1.1 var(--cond);text-transform:uppercase;margin:0 0 8px;display:flex;justify-content:space-between;gap:8px}
+.sheet h2 span,.sheet h3 span{font:600 14px/1.3 var(--body);text-transform:none}
 .mvrow{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;padding:3px 0}
 .mvrow .who{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mvrow .d{font-weight:700;font-size:14px;white-space:nowrap}
 .payrow{display:grid;grid-template-columns:44px 1fr auto;gap:8px;padding:3px 0;align-items:baseline}
 .payrow .pl{font:700 16px/1 var(--cond)}
 .payrow .amt{font:800 20px/1 var(--cond);color:var(--green)}
-.env{display:grid;grid-template-columns:1fr auto;gap:2px 12px;font-size:15px}
+.env{display:grid;grid-template-columns:1fr auto;gap:2px 0;font-size:15px}
+.env > span:nth-child(odd){padding-right:12px}
 .env .t{font-weight:700;border-top:1.5px solid var(--ink);padding-top:4px;margin-top:4px}
 .env .ok{color:var(--green);font-weight:700}
 .env .bad{color:var(--red);font-weight:700}
@@ -193,7 +194,7 @@ body.shared .sharedTop{display:block;max-width:560px;margin:10px auto 16px}
   .hero p.lead{font-size:17px}
 }
 @media print{
-  .top,.hero,.main,.pro,.faq,footer,.acts,.mbar,#histPanel{display:none!important}
+  .top,.hero,.main,.pro,.faq,footer,.acts,.mbar,#histPanel,.toast,.skip-link,.sharedTop,.sharedCta{display:none!important}
   .work{display:block}.sheet{box-shadow:none;border-color:#000}
   .sheet header{background:#fff;color:#000;border-bottom:2px solid #000}
   .tag{-webkit-print-color-adjust:exact;print-color-adjust:exact}
@@ -1355,15 +1356,15 @@ try{ if(location.hash.indexOf('#s=') === 0) SHARED = JSON.parse(new TextDecoder(
 var BADLINK = !SHARED && location.hash.indexOf('#s=') === 0;
 function renderShared(o){
   document.body.classList.add('shared');
-  var h = '<header><b>' + esc(o.n) + '</b><span>' + esc(fmtDate(o.d)) + '</span></header>';
-  if(o.m && o.m.length){ h += '<section><h3>Tonight’s tag swaps</h3>'; o.m.forEach(function(m){ h += tagRow(m[0], Number(m[1]), Number(m[2]), m[3]); }); h += '</section>'; }
-  (o.p || []).forEach(function(d){ if(!d[2].length) return; h += '<section><h3>' + esc(d[0] || 'Payouts') + '<span>' + Number(d[1]) + ' paid in</span></h3>'; d[2].forEach(function(x){ h += '<div class="payrow"><span class="pl">' + (x[2] ? 'T' : '') + TN.ordinal(Number(x[1])) + '</span><span>' + esc(x[0]) + ' · ' + esc(x[4]) + '</span><span class="amt">' + M(Number(x[3])) + '</span></div>'; }); h += '</section>'; });
-  if(o.a){ h += '<section><h3>Ace pot</h3>' + (o.a[1] || []).map(function(n, i){ return '<div class="payrow"><span class="pl">ACE</span><span>' + esc(n) + '</span><span class="amt">' + M(Number((o.a[2] || [])[i] || 0)) + '</span></div>'; }).join('') + '<p style="margin:0">Ace pot now <b>' + M(Number(o.a[0]) || 0) + '</b></p></section>'; }
-  if(o.c && o.c[0] && o.c[0].length){ h += '<section><h3>CTP</h3>' + o.c[0].map(function(n, i){ return '<div class="payrow"><span class="pl">CTP</span><span>' + esc(n) + '</span><span class="amt">' + M(Number((o.c[1] || [])[i] || 0)) + '</span></div>'; }).join('') + '</section>'; }
-  if(o.t && o.t.length){ h += '<section><h3>Who holds which tag now<span>' + o.t.length + ' tags</span></h3>' + o.t.map(function(x){ return '<div class="mvrow"><span class="tag' + (Number(x[0]) === 1 ? ' gold' : '') + '" style="--w:50px">' + Number(x[0]) + '</span><span class="who">' + esc(x[1]) + '</span><span></span></div>'; }).join('') + '</section>'; }
+  var h = '<header><h1>' + esc(o.n) + '</h1><span>' + esc(fmtDate(o.d)) + '</span></header>';
+  if(o.m && o.m.length){ h += '<section><h2>Tonight’s tag swaps</h2>'; o.m.forEach(function(m){ h += tagRow(m[0], Number(m[1]), Number(m[2]), m[3]); }); h += '</section>'; }
+  (o.p || []).forEach(function(d){ if(!d[2].length) return; h += '<section><h2>' + esc(d[0] || 'Payouts') + '<span>' + Number(d[1]) + ' paid in</span></h2>'; d[2].forEach(function(x){ h += '<div class="payrow"><span class="pl">' + (x[2] ? 'T' : '') + TN.ordinal(Number(x[1])) + '</span><span>' + esc(x[0]) + ' · ' + esc(x[4]) + '</span><span class="amt">' + M(Number(x[3])) + '</span></div>'; }); h += '</section>'; });
+  if(o.a){ h += '<section><h2>Ace pot</h2>' + (o.a[1] || []).map(function(n, i){ return '<div class="payrow"><span class="pl">ACE</span><span>' + esc(n) + '</span><span class="amt">' + M(Number((o.a[2] || [])[i] || 0)) + '</span></div>'; }).join('') + '<p style="margin:0">Ace pot now <b>' + M(Number(o.a[0]) || 0) + '</b></p></section>'; }
+  if(o.c && o.c[0] && o.c[0].length){ h += '<section><h2>CTP</h2>' + o.c[0].map(function(n, i){ return '<div class="payrow"><span class="pl">CTP</span><span>' + esc(n) + '</span><span class="amt">' + M(Number((o.c[1] || [])[i] || 0)) + '</span></div>'; }).join('') + '</section>'; }
+  if(o.t && o.t.length){ h += '<section><h2>Who holds which tag now<span>' + o.t.length + ' tags</span></h2>' + o.t.map(function(x){ return '<div class="mvrow"><span class="tag' + (Number(x[0]) === 1 ? ' gold' : '') + '" style="--w:50px">' + Number(x[0]) + '</span><span class="who">' + esc(x[1]) + '</span><span></span></div>'; }).join('') + '</section>'; }
   $('sheet').innerHTML = h;
   $('sharedTop').innerHTML = '<p style="margin:0 0 10px;font-weight:600">Your league director sent you these results.</p>';
-  var after = document.createElement('div'); after.style.cssText = 'max-width:560px;margin:18px auto 0';
+  var after = document.createElement('div'); after.className = 'sharedCta'; after.style.cssText = 'max-width:560px;margin:18px auto 0';
   after.innerHTML = '<p style="font-weight:600">Run a league night too? Tag Night swaps bag tags and splits payouts from your UDisc results. Free.</p><a class="btn primary" href="./?via=sheet-cta">Close out your league night</a>';
   document.querySelector('.side').appendChild(after);
   track('sheet-view');
