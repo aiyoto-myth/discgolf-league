@@ -742,6 +742,7 @@ function pump(){
   GQT = setTimeout(function(){ GQT = null; pump(); }, 400);
 }
 function track(name){
+  if(GQ.length >= 200) return;
   GQ.push(name);
   if(SRC && FUNNEL[name]) GQ.push(name + '.' + SRC);
   pump();
@@ -757,7 +758,7 @@ try{ U_TAB = sessionStorage.getItem('tn.src') || ''; }catch(e){}
 var U_MAIL = /^(m\d{3}(-s)?|dgbs?)$/.test(U_TAB), U_SELF = SRC.indexOf('selftest') === 0;
 var U_ALL = ['u-start','u-result','u-export','u-wall','u-return','u-size-1','u-size-2','u-size-3-5','u-size-6-10','u-size-11-20','u-size-21-50','u-size-51+'];
 var U_BANDS = [[1, '1'], [2, '2'], [3, '3-5'], [6, '6-10'], [11, '11-20'], [21, '21-50'], [51, '51+']];
-function uSend(n){ if(U_SELF){ GQ.push(n + '.' + SRC); pump(); return; } track(n); track(n + (U_MAIL ? '.mail' : '.web')); }
+function uSend(n){ if(U_SELF){ if(GQ.length < 200){ GQ.push(n + '.' + SRC); pump(); } return; } track(n); track(n + (U_MAIL ? '.mail' : '.web')); }
 function uOnce(n){ if(SHARED || U_ONCE[n]) return; U_ONCE[n] = 1; uSend(n); }
 function uSize(c){
   if(U_SELF || SHARED) return;
@@ -807,8 +808,8 @@ function fixState(o){
 var S = fixState(lsGet(KEY, null));
 var MINE = null;   /* while the example is open, the user's own data waits here */
 function L(){ return S.leagues[S.cur]; }
-var SYNC = null;
-function save(){ if(SHARED || S.tonight.ex || (SYNC && !SYNC.ok())) return; lsSet(KEY, S); if(SYNC) SYNC.saved(); }
+var SYNC = null, saveWarned = false;
+function save(){ if(SHARED || S.tonight.ex || (SYNC && !SYNC.ok())) return; if(lsSet(KEY, S)){ if(SYNC) SYNC.saved(); } else if(!saveWarned){ saveWarned = true; say('Browser storage is full. Save a backup file so you don’t lose data.'); } }
 
 /* ---------- Pro ---------- */
 var PRO = lsGet(PROKEY, null); if(!PRO || typeof PRO !== 'object') PRO = {};
@@ -1000,7 +1001,7 @@ function compute(){
     var pots = t.locked && t.potsBefore ? t.potsBefore : L().pots;
     var n = TN.night({fee: cents(cfg.fee), ace: cents(cfg.ace), ctp: cents(cfg.ctp), club: cents(cfg.club), aceExtra: cfg.aceExtra === 'extra',
       mode: cfg.mode === 'split' ? 'third' : cfg.mode, val: Number(cfg.val) || (cfg.mode === 'pct' ? 40 : 3), split: split, unit: Number(cfg.unit) || 100,
-      aceRule: {pct: cfg.acePct === '' || cfg.acePct == null ? 100 : Math.max(0, Math.min(100, Number(cfg.acePct))), cap: cents(cfg.aceCap)}},
+      aceRule: {pct: cfg.acePct === '' || cfg.acePct == null || !isFinite(Number(cfg.acePct)) ? 100 : Math.max(0, Math.min(100, Number(cfg.acePct))), cap: cents(cfg.aceCap)}},
       divs, {ace: cents(pots.ace), ctp: cents(pots.ctp)}, names(t.aces).length, names(t.ctpWin).length);
     Object.keys(n).forEach(function(k){ r[k] = n[k]; });
     r.feeTooLow = cents(cfg.fee) < cents(cfg.ctp) + cents(cfg.club) + (cfg.aceExtra === 'extra' ? 0 : cents(cfg.ace));
@@ -1056,7 +1057,7 @@ function renderTies(r){
 var LAST = null;
 function tagRow(name, tagIn, tagOut, score){
   var d = tagIn - tagOut;
-  return '<div class="mvrow"><span class="tag' + (tagOut === 1 ? ' gold' : '') + '" style="--w:50px">' + tagOut + '</span><span class="who">' + esc(name) + (score != null ? ' · ' + score : ' · DNF') + '</span><span class="d ' + (d > 0 ? 'up' : d < 0 ? 'down' : '') + '">' + (d > 0 ? '↑ from ' + tagIn : d < 0 ? '↓ from ' + tagIn : 'keeps it') + '</span></div>';
+  return '<div class="mvrow"><span class="tag' + (tagOut === 1 ? ' gold' : '') + '" style="--w:50px">' + tagOut + '</span><span class="who">' + esc(name) + (score != null ? ' · ' + esc(score) : ' · DNF') + '</span><span class="d ' + (d > 0 ? 'up' : d < 0 ? 'down' : '') + '">' + (d > 0 ? '↑ from ' + tagIn : d < 0 ? '↓ from ' + tagIn : 'keeps it') + '</span></div>';
 }
 function renderSheet(){
   var r = compute(); LAST = r;
@@ -1329,10 +1330,11 @@ function lockIn(){
   $('p1').scrollIntoView({behavior: 'smooth', block: 'start'});
 }
 function hasWork(st){ return !!st && (st.tonight.players.length > 0 || st.leagues.some(function(l){ return (l.name || '').trim() || Object.keys(l.roster).length || l.history.length || l.pots.ace || l.pots.ctp || JSON.stringify(l.cfg) !== JSON.stringify(defCfg()); })); }
-function nextNight(){ var tab = S.tonight.tab; S.tonight = blankNight(); S.tonight.tab = tab; renderAll(); }
+function nextNight(){ clearTimeout(window._pt); clearTimeout(window._rt); var tab = S.tonight.tab; S.tonight = blankNight(); S.tonight.tab = tab; renderAll(); }
 
 /* ---------- example ---------- */
 function loadExample(){
+  clearTimeout(window._pt); clearTimeout(window._rt);
   if(!S.tonight.ex) MINE = JSON.parse(JSON.stringify(S));
   var lg = newLeague('Thursday Tags · Oak Hollow');
   lg.roster = {1:'Ray Ortiz', 2:'Sam Wu', 3:'Mike Dunn', 4:'Dee Carter', 5:'Luis Vega', 6:'Kelly Ross', 7:'Tom Becker', 8:'Priya Nair', 9:'Ben Holt', 10:'Chris Lane', 11:'Jess Park', 12:'Omar Said', 14:'Nate Fox'};
@@ -1348,11 +1350,11 @@ function loadExample(){
   renderAll();
   track('example');
 }
-function clearExample(){ S = MINE || blank(); MINE = null; S.tonight.ex = false; renderAll(); }
+function clearExample(){ clearTimeout(window._pt); clearTimeout(window._rt); S = MINE || blank(); MINE = null; S.tonight.ex = false; renderAll(); }
 
 /* ---------- shared view (#s=) ---------- */
 var SHARED = null;
-try{ if(location.hash.indexOf('#s=') === 0) SHARED = JSON.parse(new TextDecoder().decode(unb64u(location.hash.slice(3)))); }catch(e){ SHARED = null; }
+try{ if(location.hash.indexOf('#s=') === 0){ var shObj = JSON.parse(new TextDecoder().decode(unb64u(location.hash.slice(3)))); if(shObj && typeof shObj === 'object' && !Array.isArray(shObj)) SHARED = shObj; } }catch(e){ SHARED = null; }
 var BADLINK = !SHARED && location.hash.indexOf('#s=') === 0;
 function renderShared(o){
   document.body.classList.add('shared');
@@ -1395,7 +1397,7 @@ document.addEventListener('click', function(e){
     case 'histCsv': download(new Blob([histCsv()], {type:'text/csv;charset=utf-8'}), 'tag-night-season-' + today() + '.csv'); say('Season CSV downloaded'); uExport(); break;
     case 'aPrint': window.print(); track('print'); uExport(); break;
     case 'aImg': if(LAST){ var R = LAST; (document.fonts ? document.fonts.ready : Promise.resolve()).then(function(){ drawImage(R).toBlob(function(b){
-        if(!b) return;
+        if(!b){ say('Could not create picture. Try Print or Copy for group chat.'); return; }
         var f = new File([b], 'tag-night.png', {type:'image/png'});
         if(navigator.canShare && navigator.canShare({files:[f]}) && /Mobi|Android|iPhone|iPad/.test(navigator.userAgent)) navigator.share({files:[f]}).catch(function(){});
         else { download(b, 'tag-night-' + S.tonight.date + '.png'); say('Picture saved'); }
@@ -1415,6 +1417,7 @@ document.addEventListener('click', function(e){
       if(!v){ msg.innerHTML = '<p class="msg err">Enter the email you used at checkout, or a gift code.</p>'; $('proIn').focus(); return; }
       t.disabled = true;
       if(v.indexOf('@') < 0){
+        if(!window.crypto || !crypto.subtle){ t.disabled = false; msg.innerHTML = '<p class="msg err">This browser can’t check codes. Try another browser.</p>'; return; }
         msg.innerHTML = '<p class="msg">Checking code…</p>';
         sha256hex(v.toUpperCase()).then(function(hx){ return giftAsk(hx).then(function(){ return hx; }); }).then(function(hx){ t.disabled = false; if(GIFT.indexOf(hx) >= 0){ PRO = {gift: hx.slice(0, 12)}; lsSet(PROKEY, PRO); track('pro-gift'); renderAll(); say('Pro unlocked'); } else msg.innerHTML = '<p class="msg err">That code didn’t work. Check the spelling.</p>'; })
           .catch(function(){ t.disabled = false; msg.innerHTML = '<p class="msg err">Couldn’t check the code right now. That says nothing about your code: try again in a few minutes.</p>'; });
@@ -1459,6 +1462,7 @@ document.addEventListener('change', function(e){
   if(id === 'date'){ S.tonight.date = t.value || today(); S.tonight.dateSet = true; renderSheet(); save(); return; }
   if(id === 'scoreCol'){ S.tonight.scoreCol = t.value; L().cfg.scoreCol = t.value; reparse(); return; }
   if(id === 'restore' && t.files[0]){
+    if(t.files[0].size > 10 * 1024 * 1024){ say('That file is too large to be a Tag Night backup'); t.value = ''; return; }
     t.files[0].text().then(function(txt){ var o = JSON.parse(txt); if(o && o.v === 1 && Array.isArray(o.leagues)){ var now = S.tonight.ex ? MINE : S;   /* nothing to lose on a fresh device, or when the backup says the same */
       if(!hasWork(now) || JSON.stringify(fixState(JSON.parse(txt))) === JSON.stringify(now) || confirm('Replace what’s on this device with the backup?\n\n' + now.leagues.map(function(l){ return (l.name || 'Your league') + ': ' + Object.keys(l.roster).length + ' tags, ' + l.history.length + ' nights, ace pot ' + (l.cfg.cur || '$') + (l.pots.ace || 0); }).join('\n') + '\n\nAll of this is replaced by what is in the file. To keep it, cancel and save a backup file first.')){ S = fixState(o); MINE = null; renderAll(); say('Backup restored'); if(hasWork(S)){ uTouch(); uSize(uNights(S)); } } } else say('That isn’t a Tag Night backup'); }).catch(function(){ say('That isn’t a Tag Night backup'); });
     t.value = ''; return;
@@ -1512,6 +1516,8 @@ document.addEventListener('input', function(e){
   }
 });
 function readFile(f){
+  clearTimeout(window._pt);
+  if(f.size > 15 * 1024 * 1024){ $('parseMsg').innerHTML = '<p class="msg err">That file is too large. Export just the leaderboard table from UDisc.</p>'; return; }
   var isX = /\.xlsx$/i.test(f.name) || (f.type || '').indexOf('spreadsheet') >= 0;
   (isX ? f.arrayBuffer().then(xlsxRows) : f.text().then(function(t){ return TN.rowsFromText(t).rows; })).then(function(rows){
     freshNightIfLocked();
